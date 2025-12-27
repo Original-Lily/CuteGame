@@ -169,7 +169,8 @@ def platform_overlaps(candidate: Platform, group: pygame.sprite.Group) -> bool:
 class Player(pygame.sprite.Sprite):
     def __init__(self, surface: pygame.Surface, bounds_width: int) -> None:
         super().__init__()
-        self.surf = surface.copy()
+        self.base_surf = surface.copy()
+        self.surf = self.base_surf
         self.rect = self.surf.get_rect()
         self.bounds_width = bounds_width
         self.bounds_height = GAME_HEIGHT
@@ -179,16 +180,27 @@ class Player(pygame.sprite.Sprite):
         self.jumping = False
         self.double_charges = 1
         self.score = 0
+        self.angle = 0.0
+        self.target_angle = 0.0
+        self.rotation_speed = 12.0
+        self._rendered_angle = 0.0
+        self.last_direction = 1
 
     def set_bounds(self, width: int) -> None:
         self.bounds_width = max(1, width)
 
     def move(self, pressed_keys: pygame.key.ScancodeWrapper) -> None:
         self.acc = vec(0, GRAVITY)
-        if pressed_keys[K_LEFT]:
+        left_pressed = pressed_keys[K_LEFT]
+        right_pressed = pressed_keys[K_RIGHT]
+        if left_pressed:
             self.acc.x = -ACC
-        if pressed_keys[K_RIGHT]:
+        if right_pressed:
             self.acc.x = ACC
+        if left_pressed and not right_pressed:
+            self.last_direction = -1
+        elif right_pressed and not left_pressed:
+            self.last_direction = 1
         self.acc.x += self.vel.x * FRIC
         self.vel += self.acc
         self.pos += self.vel + 0.5 * self.acc
@@ -197,16 +209,23 @@ class Player(pygame.sprite.Sprite):
         if self.pos.x < 0:
             self.pos.x = self.bounds_width
         self.rect.midbottom = self.pos
+        self._update_rotation_surface()
 
     def jump(self, platforms: pygame.sprite.Group) -> None:
         hits = pygame.sprite.spritecollide(self, platforms, False)
+        started_jump = False
         if hits and not self.jumping:
             self.jumping = True
             self.vel.y = -15
+            started_jump = True
         elif self.double_charges > 0:
             self.jumping = True
             self.vel.y = -15
             self.double_charges -= 1
+            started_jump = True
+        if started_jump:
+            rotation_step = 90.0 if self.last_direction <= 0 else -90.0
+            self.target_angle += rotation_step
 
     def cancel_jump(self) -> None:
         if self.jumping:
@@ -225,6 +244,22 @@ class Player(pygame.sprite.Sprite):
                 self.pos.y = target.rect.top + 1
                 self.vel.y = 0
                 self.jumping = False
+
+    def _update_rotation_surface(self) -> None:
+        """Animate sprite rotation toward the target angle."""
+        if abs(self.angle - self.target_angle) < 0.1:
+            self.angle = self.target_angle
+        elif self.angle < self.target_angle:
+            self.angle = min(self.angle + self.rotation_speed, self.target_angle)
+        else:
+            self.angle = max(self.angle - self.rotation_speed, self.target_angle)
+        if self._rendered_angle == self.angle:
+            return
+        midbottom = self.rect.midbottom
+        self.surf = pygame.transform.rotate(self.base_surf, self.angle)
+        self.rect = self.surf.get_rect()
+        self.rect.midbottom = midbottom
+        self._rendered_angle = self.angle
 
 
 class GameSession:
